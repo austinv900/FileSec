@@ -28,7 +28,12 @@ fun AppRoot(model: AppModel) = FileSecTheme {
     when {
         vaults.configError != null -> BrokenScreen()
         open != null -> key(open) { Unlocked(model, open) }
-        config == null -> SetupScreen(model)
+        config == null -> Box(Modifier.fillMaxSize()) {
+            SetupScreen(model)
+            TransferBar(model, Modifier.align(Alignment.BottomCenter))
+            val report by model.app.transfers.report.collectAsStateWithLifecycle()
+            report?.let { ReportDialog(model, it) }
+        }
         else -> UnlockScreen(model)
     }
     model.message?.let { text ->
