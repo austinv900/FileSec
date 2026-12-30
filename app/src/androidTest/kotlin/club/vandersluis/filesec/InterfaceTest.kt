@@ -70,6 +70,7 @@ class InterfaceTest {
         val vault = Fixtures.vault()
         fun items() = runBlocking { vault.dao.itemsNow() }
         runBlocking { items().forEach { vault.delete(it) } }
+        var saved = emptyList<club.vandersluis.filesec.data.Item>()
         fun waitForItem(type: String) {
             val deadline = System.currentTimeMillis() + 60_000
             while (items().none { it.mimeType == type }) {
@@ -93,11 +94,12 @@ class InterfaceTest {
             check(Fixtures.filesContaining("ftypmp4").isEmpty() && Fixtures.filesContaining("ftypisom").isEmpty()) { "Readable video on storage" }
             ui.onNodeWithContentDescription("Stop recording").performClick()
             waitForItem("video/mp4")
+            saved = items() // leaving the app locks the vault
         }
-        val video = items().single { it.isVideo }
+        val video = saved.single { it.isVideo }
         check((video.durationMs ?: 0) > 1000) { "Video is ${video.durationMs} ms long" }
         check(video.hasThumbnail) { "Video has no readable frame" }
-        check(items().single { it.isImage }.hasThumbnail) { "Photo cannot be decoded" }
+        check(saved.single { it.isImage }.hasThumbnail) { "Photo cannot be decoded" }
     }
 
     @Test fun disguiseSwitchesLauncherEntry() {
