@@ -143,11 +143,16 @@ class InterfaceTest {
 
     @Test fun sharingCannotPointAtFileSecItself() {
         val own = "${Fixtures.app.packageName}.share/x"
-        val uris = arrayListOf("content://$own", "content://0@$own", "file:///data/x", "content://media/external/images/media/1").mapTo(ArrayList()) { android.net.Uri.parse(it) }
+        val photo = Fixtures.publish(Fixtures.png(), "filesec-shared-in.png", "image/png", "Pictures/FileSecTest/")
+        val uris = listOf("content://$own", "content://0@$own", "file:///data/x").mapTo(ArrayList()) { android.net.Uri.parse(it) }.apply { add(photo) }
         val intent = android.content.Intent(Fixtures.app, MainActivity::class.java).setAction(android.content.Intent.ACTION_SEND_MULTIPLE)
             .putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
         Fixtures.vault()
-        ActivityScenario.launch<MainActivity>(intent).use { waitFor("Add 1 file to the vault?") }
+        try {
+            ActivityScenario.launch<MainActivity>(intent).use { waitFor("Add 1 file to the vault?") }
+        } finally {
+            Fixtures.app.contentResolver.delete(photo, null, null)
+        }
     }
 
     @Test fun leavingTheAppLocksIt() {
