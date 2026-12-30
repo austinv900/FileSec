@@ -10,14 +10,25 @@ import android.os.SystemClock
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.annotation.VisibleForTesting
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** Locks when the app leaves the screen, after the delay chosen in settings. */
-class AutoLock(context: Context, private val vaults: VaultManager, private val onLock: () -> Unit) : DefaultLifecycleObserver {
+class AutoLock(context: Context, scope: CoroutineScope, private val vaults: VaultManager, private val onLock: () -> Unit) : DefaultLifecycleObserver {
     private val handler = Handler(Looper.getMainLooper())
     private var graceUntil = 0L
     private var lockAt = 0L
+    private var hidden = false
+
+    /** Tests turn this off to use the vault without showing the app. */
+    @VisibleForTesting var lockWhenHidden = true
 
     init {
+        // Checking a PIN or restoring a backup can finish after the user has already left.
+        scope.launch {
+            vaults.open.collect { if (it != null && hidden && lockAt == 0L && lockWhenHidden) lockNow() }
+        }
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
         context.registerReceiver(
             object : BroadcastReceiver() {
@@ -43,6 +54,7 @@ class AutoLock(context: Context, private val vaults: VaultManager, private val o
     }
 
     override fun onStop(owner: LifecycleOwner) {
+        hidden = true
         val now = SystemClock.elapsedRealtime()
         val wait = maxOf(graceUntil - now, delayMs())
         if (wait <= 0) return lockNow()
@@ -51,6 +63,7 @@ class AutoLock(context: Context, private val vaults: VaultManager, private val o
     }
 
     override fun onStart(owner: LifecycleOwner) {
+        hidden = false
         handler.removeCallbacksAndMessages(null)
         graceUntil = 0
         // The timer does not run while Android has the app frozen, so check the time as well.

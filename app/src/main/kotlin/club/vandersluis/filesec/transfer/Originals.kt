@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import androidx.core.net.toUri
 import club.vandersluis.filesec.data.OpenVault
 import club.vandersluis.filesec.data.Original
 
@@ -18,7 +19,7 @@ class Originals(private val context: Context) {
         val media = mutableListOf<Original>()
         var kept = 0
         for (original in originals) {
-            val uri = Uri.parse(original.uri)
+            val uri = original.uri.toUri()
             if (uri.authority != MediaStore.AUTHORITY) {
                 val deleted = runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false)
                 if (!deleted) kept++
@@ -35,13 +36,13 @@ class Originals(private val context: Context) {
             }
         }
         val consent = media.takeIf { it.isNotEmpty() }?.let { batch ->
-            MediaStore.createDeleteRequest(context.contentResolver, batch.map { Uri.parse(it.uri) })
+            MediaStore.createDeleteRequest(context.contentResolver, batch.map { it.uri.toUri() })
         }
         return Plan(media, consent, kept)
     }
 
     suspend fun confirmDeleted(vault: OpenVault, media: List<Original>) =
-        media.forEach { if (generation(Uri.parse(it.uri)) == null) vault.dao.forgetOriginal(it.uri) }
+        media.forEach { if (generation(it.uri.toUri()) == null) vault.dao.forgetOriginal(it.uri) }
 
     private fun generation(uri: Uri): Long? = runCatching {
         context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.GENERATION_MODIFIED), null, null, null)?.use {

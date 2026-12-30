@@ -33,6 +33,7 @@ object Fixtures {
     /** Opens the vault, creating it for the first test. */
     fun vault(): OpenVault = runBlocking {
         val vaults = app.vaults
+        app.autoLock.lockWhenHidden = false
         if (vaults.config.value == null) vaults.create(PIN.toCharArray(), secret)
         else if (vaults.open.value == null) vaults.unlock(PIN.toCharArray())
         checkNotNull(vaults.open.value)
@@ -68,6 +69,10 @@ object Fixtures {
     fun png(): ByteArray = ByteArrayOutputStream().also {
         Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }.compress(Bitmap.CompressFormat.PNG, 100, it)
     }.toByteArray() + MARKER.toByteArray()
+
+    /** A valid HEIC file header with opaque content. Encoders are missing on many emulators. */
+    fun heicLike(): ByteArray = byteArrayOf(0, 0, 0, 24) + "ftypheic".toByteArray() + ByteArray(4) + "mif1heic".toByteArray() +
+        Random(9).nextBytes(150_000) + MARKER.toByteArray()
 
     /** One second of real H.264 video with a location, which Android also redacts when reading. */
     fun mp4(): ByteArray {

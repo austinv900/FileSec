@@ -21,6 +21,6 @@ class FileSecApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        autoLock = AutoLock(this, vaults) { images.memoryCache?.clear() }
+        autoLock = AutoLock(this, scope, vaults) { images.memoryCache?.clear() }
     }
 }

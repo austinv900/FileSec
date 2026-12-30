@@ -76,6 +76,8 @@ class VaultTest {
         val modified = 1_600_000_000_000
         val files = listOf(
             Triple("filesec-gps.jpg", "image/jpeg", Fixtures.jpegWithGps()) to "DCIM/FileSecTest/",
+            Triple("filesec-motion.jpg", "image/jpeg", Fixtures.jpegWithGps(2) + Fixtures.mp4()) to "DCIM/Camera/",
+            Triple("filesec-photo.heic", "image/heic", Fixtures.heicLike()) to "DCIM/Camera/",
             Triple("filesec-shot.png", "image/png", Fixtures.png()) to "Pictures/FileSecTest/",
             Triple("filesec-clip.mp4", "video/mp4", Fixtures.mp4()) to "Movies/FileSecTest/",
             Triple("filesec-notes.txt", "text/plain", "notes $MARKER".toByteArray()) to "Download/FileSecTest/",
@@ -177,6 +179,40 @@ class VaultTest {
         app.shares.stopAll()
         assertThrows(FileNotFoundException::class.java) { app.contentResolver.openInputStream(uri) }
         Unit
+    }
+
+    /** The shell runs as a different user, so it stands in for another app on the phone. */
+    @Test fun anotherAppReadsOnlyWhatItWasGiven() = runBlocking {
+        val item = Fixtures.vault().add(Incoming("other.txt", "text/plain", 1, open = { "for another app".byteInputStream() }), null)
+        val uri = share(listOf(item)).single()
+        assertFalse(shell("content read --uri $uri").contains("for another app"))
+        app.grantUriPermission("com.android.shell", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        assertEquals("for another app", shell("content read --uri $uri"))
+        app.vaults.lock()
+        assertEquals("for another app", shell("content read --uri $uri"))
+        app.shares.stopAll()
+        assertFalse(shell("content read --uri $uri").contains("for another app"))
+    }
+
+    private fun shell(command: String): String {
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(output).use { it.readBytes().decodeToString() }
+    }
+
+    /** A killed move-out leaves a hidden, unfinished plaintext file. The next unlock must remove it. */
+    @Test fun unfinishedMoveOutIsRemoved() = runBlocking {
+        val uri = app.contentResolver.insert(
+            android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            android.content.ContentValues().apply {
+                put(MediaColumns.DISPLAY_NAME, "filesec-unfinished.txt")
+                put(MediaColumns.IS_PENDING, 1)
+            },
+        )!!
+        published += uri
+        app.contentResolver.openOutputStream(uri)!!.use { it.write("$MARKER unfinished".toByteArray()) }
+        assertEquals(1, Fixtures.filesContaining("$MARKER unfinished").size)
+        app.transfers.removeLeftovers(Fixtures.vault())
+        assertEquals(emptyList<String>(), Fixtures.filesContaining("$MARKER unfinished"))
     }
 
     @Test fun cleanedShareHasNoLocationAndVaultCopyIsUntouched() = runBlocking {

@@ -37,6 +37,7 @@ class InterfaceTest {
             ui.onNodeWithText("All items").performClick()
             ui.waitUntilAtLeastOneExists(hasContentDescription("beach.jpg"), 10_000)
             ui.onNodeWithContentDescription("beach.jpg").performClick()
+            ui.waitUntilAtLeastOneExists(hasContentDescription("Details"), 10_000)
             ui.onNodeWithContentDescription("Details").performClick()
             waitFor("Type: image/jpeg")
             ui.onNodeWithText("Close").performClick()
@@ -44,6 +45,19 @@ class InterfaceTest {
             ui.onNodeWithContentDescription("Back").performClick()
             ui.onNodeWithContentDescription("Lock").performClick()
             waitFor("FileSec is locked")
+        }
+    }
+
+    @Test fun unlockingAfterLeavingDoesNotLeaveTheVaultOpen() {
+        Fixtures.vault()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitFor("All items")
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            Thread.sleep(3000)
+            Fixtures.app.autoLock.lockWhenHidden = true
+            runBlocking { Fixtures.app.vaults.unlock(Fixtures.PIN.toCharArray()) }
+            Thread.sleep(1000)
+            check(Fixtures.app.vaults.open.value == null) { "Vault was left open in the background" }
         }
     }
 
