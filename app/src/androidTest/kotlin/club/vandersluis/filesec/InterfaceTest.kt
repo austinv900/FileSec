@@ -1,9 +1,12 @@
 package club.vandersluis.filesec
 
+import android.Manifest.permission.CAMERA
+import android.Manifest.permission.RECORD_AUDIO
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
 import club.vandersluis.filesec.data.Album
 import club.vandersluis.filesec.data.Incoming
 import kotlinx.coroutines.runBlocking
@@ -15,6 +18,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class InterfaceTest {
     @get:Rule val ui = createEmptyComposeRule()
+    @get:Rule val permissions: GrantPermissionRule = GrantPermissionRule.grant(CAMERA, RECORD_AUDIO)
 
     private fun waitFor(text: String) = ui.waitUntilAtLeastOneExists(hasText(text), 60_000)
 
@@ -59,6 +63,55 @@ class InterfaceTest {
             Thread.sleep(1000)
             check(Fixtures.app.vaults.open.value == null) { "Vault was left open in the background" }
         }
+    }
+
+    /** Uses the emulator's simulated camera. */
+    @Test fun cameraSavesPhotoAndVideoWithoutPlaintext() {
+        val vault = Fixtures.vault()
+        fun items() = runBlocking { vault.dao.itemsNow() }
+        runBlocking { items().forEach { vault.delete(it) } }
+        fun waitForItem(type: String) {
+            val deadline = System.currentTimeMillis() + 60_000
+            while (items().none { it.mimeType == type }) {
+                check(System.currentTimeMillis() < deadline) { "No $type was saved. ${Fixtures.app.transfers.report.value?.lines}" }
+                Thread.sleep(200)
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("All items")
+            ui.onNodeWithContentDescription("Add").performClick()
+            ui.onNodeWithText("Camera").performClick()
+            ui.waitUntilAtLeastOneExists(hasContentDescription("Take photo"), 20_000)
+            Thread.sleep(5000) // the simulated camera needs a moment to start
+            ui.onNodeWithContentDescription("Take photo").performClick()
+            waitForItem("image/jpeg")
+            ui.onNodeWithText("Video").performClick()
+            Thread.sleep(3000)
+            ui.onNodeWithContentDescription("Start recording").performClick()
+            ui.waitUntilAtLeastOneExists(hasContentDescription("Stop recording"), 10_000)
+            Thread.sleep(4000)
+            check(Fixtures.filesContaining("ftypmp4").isEmpty() && Fixtures.filesContaining("ftypisom").isEmpty()) { "Readable video on storage" }
+            ui.onNodeWithContentDescription("Stop recording").performClick()
+            waitForItem("video/mp4")
+        }
+        val video = items().single { it.isVideo }
+        check((video.durationMs ?: 0) > 1000) { "Video is ${video.durationMs} ms long" }
+        check(video.hasThumbnail) { "Video has no readable frame" }
+        check(items().single { it.isImage }.hasThumbnail) { "Photo cannot be decoded" }
+    }
+
+    @Test fun disguiseSwitchesLauncherEntry() {
+        val app = Fixtures.app
+        fun launcherNames() = app.packageManager.queryIntentActivities(
+            android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(app.packageName), 0,
+        ).map { it.loadLabel(app.packageManager).toString() }
+        try {
+            Disguise.set(app, "Calculator")
+            org.junit.Assert.assertEquals(listOf("Calculator"), launcherNames())
+        } finally {
+            Disguise.set(app, null)
+        }
+        org.junit.Assert.assertEquals(listOf("FileSec"), launcherNames())
     }
 
     @Test fun leavingTheAppLocksIt() {

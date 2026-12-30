@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import club.vandersluis.filesec.Disguise
 import club.vandersluis.filesec.R
 import club.vandersluis.filesec.core.InvalidPhraseException
 import club.vandersluis.filesec.core.RecoveryPhrase
@@ -156,7 +157,7 @@ fun UnlockScreen(model: AppModel) {
         if (!prompted && config?.biometric != null) { prompted = true; biometric() }
     }
 
-    CenteredPage("FileSec is locked") {
+    CenteredPage(if (Disguise.current(host) == null) "FileSec is locked" else "Enter your PIN") {
         PinField(pin, { pin = it }, "PIN", letters, ::submit)
         val status = if (wait > 0) "Too many wrong attempts. Try again in ${formatWait(wait)}." else error
         if (status != null) Text(status, color = MaterialTheme.colorScheme.error)

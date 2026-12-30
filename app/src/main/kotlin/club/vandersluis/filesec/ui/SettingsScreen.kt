@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import club.vandersluis.filesec.BuildConfig
+import club.vandersluis.filesec.Disguise
 import club.vandersluis.filesec.core.RecoveryPhrase
 import club.vandersluis.filesec.passkey.PasskeyManager
 import club.vandersluis.filesec.security.BiometricGate
@@ -33,6 +34,8 @@ fun SettingsScreen(model: AppModel) {
     var allowed by remember { mutableStateOf<Sensitive?>(null) }
     var delays by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var disguise by remember { mutableStateOf(Disguise.current(host)) }
+    var disguising by remember { mutableStateOf(false) }
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val vault = vaults.open.value
         if (uri != null && vault != null && !model.app.backups.create(vault, uri)) model.message = AppModel.BUSY
@@ -83,6 +86,11 @@ fun SettingsScreen(model: AppModel) {
                 backup.launch("FileSec-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.fsvault")
             }
 
+            if (Disguise.names.isNotEmpty()) {
+                Section("Disguise")
+                SettingRow("App name and icon", disguise ?: "FileSec") { disguising = true }
+            }
+
             Section("Good to know")
             Note("Uninstalling FileSec or clearing its data deletes the vault.")
             Note("Copies already in Google Photos or another cloud are not affected by moving a file into the vault.")
@@ -102,6 +110,21 @@ fun SettingsScreen(model: AppModel) {
         },
         confirmButton = {},
         dismissButton = { TextButton({ allowed = null }) { Text("Cancel") } },
+    )
+    if (disguising) AlertDialog(
+        onDismissRequest = { disguising = false },
+        title = { Text("App name and icon") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("This changes how the app looks in your launcher. Android's settings and notifications still say FileSec. While disguised, FileSec is not offered in other apps' share menus. Your launcher may take a few seconds to update and may remove the old icon from the home screen.")
+                for (name in listOf(null) + Disguise.names) Text(
+                    name ?: "FileSec",
+                    Modifier.fillMaxWidth().clickable { disguising = false; Disguise.set(host, name); disguise = name }.padding(vertical = 14.dp),
+                    color = if (name == disguise) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        },
+        confirmButton = { TextButton({ disguising = false }) { Text("Cancel") } },
     )
     if (delays) AlertDialog(
         onDismissRequest = { delays = false },

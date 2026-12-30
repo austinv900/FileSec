@@ -62,7 +62,7 @@ class TransferService : Service() {
             }
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(Notification.Action.Builder(null, "Stop", cancel).build())
+            .apply { if (progress?.stoppable != false) addAction(Notification.Action.Builder(null, "Stop", cancel).build()) }
             .build()
     }
 

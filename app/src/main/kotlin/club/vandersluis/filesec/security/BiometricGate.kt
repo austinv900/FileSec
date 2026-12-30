@@ -7,6 +7,7 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import club.vandersluis.filesec.Disguise
 import kotlinx.coroutines.suspendCancellableCoroutine
 import javax.crypto.Cipher
 import kotlin.coroutines.resume
@@ -30,7 +31,7 @@ object BiometricGate {
             vaults.disableBiometric()
             return "Your fingerprints or face settings changed, so biometric unlock was turned off. Use your PIN, then turn it on again in Settings."
         }
-        authenticate(activity, "Unlock FileSec", "Use PIN", cipher)?.let { vaults.unlockBiometric(it) }
+        authenticate(activity, if (Disguise.current(activity) == null) "Unlock FileSec" else "Unlock", "Use PIN", cipher)?.let { vaults.unlockBiometric(it) }
         return null
     }
 

@@ -108,6 +108,7 @@ fun AddButton(model: AppModel, vault: OpenVault, albumId: String?, onNewAlbum: (
                 model.app.autoLock.allowBriefExit()
                 files.launch(arrayOf("*/*"))
             })
+            DropdownMenuItem({ Text("Camera") }, { open = false; model.open(Screen.Camera(albumId)) })
             if (onNewAlbum != null) DropdownMenuItem({ Text("New album") }, { open = false; onNewAlbum() })
         }
     }

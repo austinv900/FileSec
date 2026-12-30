@@ -39,6 +39,7 @@ class OpenVault(
     private val db: VaultDb,
 ) {
     private var holds = 1
+    private val adding: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     val dao: VaultDao = db.dao()
 
     @Synchronized
@@ -104,7 +105,7 @@ class OpenVault(
      * safely in the vault. On any failure nothing is left behind.
      */
     suspend fun add(incoming: Incoming, albumId: String?, original: ((String) -> Original?)? = null, onProgress: (Long) -> Unit = {}): Item {
-        val id = VaultCipher.newId()
+        val id = VaultCipher.newId().also(adding::add)
         val key = VaultCipher.newFileKey()
         val content = blobFile(id, BlobKind.CONTENT)
         val thumbnail = blobFile(id, BlobKind.THUMBNAIL)
@@ -147,6 +148,7 @@ class OpenVault(
                 content.delete()
                 thumbnail.delete()
             }
+            adding.remove(id)
         }
     }
 
@@ -157,10 +159,13 @@ class OpenVault(
         blobFile(item.id, BlobKind.THUMBNAIL).delete()
     }
 
-    /** Removes files left by an import that was killed. Only safe while nothing is importing. */
+    /** Removes files left by an import that was killed, and leaves those still being added alone. */
     suspend fun removeLeftovers() {
+        // Listed first: a file added after this cannot be mistaken for a leftover.
+        val files = dir.listFiles().orEmpty()
+        val busy = adding.toSet()
         val known = dao.itemIds().toHashSet()
-        dir.listFiles().orEmpty()
+        files.filter { it.name.substringBefore('.') !in busy }
             .filter { it.name.endsWith(".tmp") || (it.extension in setOf("c", "t") && it.nameWithoutExtension !in known) }
             .forEach { it.delete() }
     }

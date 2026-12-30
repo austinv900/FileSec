@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calculator">Calculator</string>
+    <string name="notes">Notes</string>
+    <string name="weather">Weather</string>
+    <color name="calculator_background">#3C4043</color>
+    <color name="notes_background">#B8860B</color>
+    <color name="weather_background">#2B7DC0</color>
+</resources>

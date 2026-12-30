@@ -19,6 +19,7 @@ sealed interface Screen {
     data class Items(val albumId: String?) : Screen
     data class Viewer(val albumId: String?, val itemId: String) : Screen
     data class Picker(val albumId: String?) : Screen
+    data class Camera(val albumId: String?) : Screen
     data object Settings : Screen
 }
 
