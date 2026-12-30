@@ -81,8 +81,8 @@ class InterfaceTest {
             waitFor("All items")
             ui.onNodeWithContentDescription("Add").performClick()
             ui.onNodeWithText("Camera").performClick()
-            ui.waitUntilAtLeastOneExists(hasContentDescription("Take photo"), 20_000)
-            Thread.sleep(5000) // the simulated camera needs a moment to start
+            ui.waitUntilAtLeastOneExists(hasContentDescription("Take photo") and isEnabled(), 60_000)
+            Thread.sleep(3000)
             ui.onNodeWithContentDescription("Take photo").performClick()
             waitForItem("image/jpeg")
             ui.onNodeWithText("Video").performClick()

@@ -72,6 +72,19 @@ fun CameraScreen(model: AppModel, vault: OpenVault, albumId: String?) {
     var recording by remember { mutableStateOf<Recording?>(null) }
     var seconds by remember { mutableLongStateOf(0L) }
     var saved by remember { mutableIntStateOf(0) }
+    var ready by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val starting = controller.initializationFuture
+        starting.addListener({
+            try {
+                starting.get()
+                ready = true
+            } catch (e: Exception) {
+                model.message = "The camera could not start. ${e.cause?.message.orEmpty()}"
+            }
+        }, executor)
+    }
 
     LaunchedEffect(video) { controller.setEnabledUseCases(if (video) CameraController.VIDEO_CAPTURE else CameraController.IMAGE_CAPTURE) }
     LaunchedEffect(front) {
@@ -90,10 +103,17 @@ fun CameraScreen(model: AppModel, vault: OpenVault, albumId: String?) {
         seconds = 0
     }
 
-    fun photo() = controller.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
+    fun takePicture() = controller.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
         override fun onCaptureSuccess(image: ImageProxy) { saved++; saver.photo(vault, albumId, image) }
         override fun onError(e: ImageCaptureException) { model.message = "The photo could not be taken. ${e.message.orEmpty()}" }
     })
+
+    /** CameraX throws if the camera is switching modes or was taken by another app. */
+    fun photo() = try {
+        takePicture()
+    } catch (e: IllegalStateException) {
+        model.message = "The camera is not ready yet. Try again."
+    }
 
     fun record() {
         if (!vault.retain()) return
@@ -141,9 +161,9 @@ fun CameraScreen(model: AppModel, vault: OpenVault, albumId: String?) {
                 val active = recording
                 Box(
                     Modifier.size(76.dp).border(4.dp, Color.White, CircleShape).padding(8.dp).clip(CircleShape)
-                        .background(if (video) Color(0xFFD93025) else Color.White)
+                        .background((if (video) Color(0xFFD93025) else Color.White).copy(alpha = if (ready) 1f else 0.4f))
                         .semantics { contentDescription = if (!video) "Take photo" else if (active == null) "Start recording" else "Stop recording" }
-                        .clickable(role = Role.Button) { if (!video) photo() else if (active == null) record() else active.stop() },
+                        .clickable(enabled = ready, role = Role.Button) { if (!video) photo() else if (active == null) record() else active.stop() },
                     Alignment.Center,
                 ) { if (active != null) Box(Modifier.size(24.dp).background(Color.White, MaterialTheme.shapes.extraSmall)) }
                 if (active == null) Row(Modifier.background(Color(0x99000000), CircleShape)) {
