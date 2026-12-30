@@ -116,6 +116,40 @@ class InterfaceTest {
         org.junit.Assert.assertEquals(listOf("FileSec"), launcherNames())
     }
 
+    /** A permission or share dialog only pauses the app. Leaving afterwards must still lock at once. */
+    @Test fun leavingAfterASystemDialogLocks() {
+        Fixtures.vault()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitFor("All items")
+            Fixtures.app.autoLock.allowBriefExit()
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            Thread.sleep(3000)
+            check(Fixtures.app.vaults.open.value == null) { "Vault stayed open in the background" }
+        }
+    }
+
+    @Test fun addingAWayToUnlockNeedsThePin() {
+        Fixtures.vault()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("All items")
+            ui.onNodeWithContentDescription("Settings").performClick()
+            waitFor("Immediately")
+            ui.onNode(isToggleable() and isEnabled()).performClick() // the emulator has no biometrics, so this is the passkey
+            waitFor("Enter your current PIN")
+        }
+    }
+
+    @Test fun sharingCannotPointAtFileSecItself() {
+        val own = "${Fixtures.app.packageName}.share/x"
+        val uris = arrayListOf("content://$own", "content://0@$own", "file:///data/x", "content://media/external/images/media/1").mapTo(ArrayList()) { android.net.Uri.parse(it) }
+        val intent = android.content.Intent(Fixtures.app, MainActivity::class.java).setAction(android.content.Intent.ACTION_SEND_MULTIPLE)
+            .putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris)
+        Fixtures.vault()
+        ActivityScenario.launch<MainActivity>(intent).use { waitFor("Add 1 file to the vault?") }
+    }
+
     @Test fun leavingTheAppLocksIt() {
         Fixtures.vault()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

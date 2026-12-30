@@ -25,7 +25,11 @@ import club.vandersluis.filesec.data.Item
 import club.vandersluis.filesec.media.EncryptedDataSource
 import club.vandersluis.filesec.media.Thumbnails
 import club.vandersluis.filesec.security.UnlockResult
+import club.vandersluis.filesec.transfer.Exporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -241,6 +245,35 @@ class VaultTest {
         val kept = vault.add(Incoming("ok.txt", "text/plain", 1, open = { "ok".byteInputStream() }), null)
         app.transfers.removeLeftovers(vault)
         assertEquals(listOf("${kept.id}.c"), folder.list()!!.filterNot { it.startsWith("vault.db") })
+    }
+
+    /** Pressing Stop while the item is being saved must not leave an entry without its file. */
+    @Test fun stoppingDuringTheFinalSaveKeepsTheFile() = runBlocking {
+        val vault = Fixtures.vault()
+        val import = launch(Dispatchers.IO) {
+            val job = coroutineContext[Job]!!
+            vault.add(
+                Incoming("stopped.txt", "text/plain", 1, open = { "still here".byteInputStream() }), null,
+                original = { job.cancel(); null },
+            )
+        }
+        import.join()
+        val item = vault.dao.itemsNow().single()
+        assertEquals("still here", vault.readContent(item).use { it.readBytes().decodeToString() })
+    }
+
+    @Test fun cleanupDoesNotTouchAMoveOutInProgress() = runBlocking {
+        val vault = Fixtures.vault()
+        val bytes = ByteArray(3_000_000) { it.toByte() }
+        val item = vault.add(Incoming("filesec-busy.bin", "application/octet-stream", 1, open = { bytes.inputStream() }), null)
+        val exporter = Exporter(app)
+        var cleanup: Job? = null
+        val exported = exporter.export(vault, item, null) {
+            if (cleanup == null) { cleanup = launch(Dispatchers.IO) { exporter.removeUnfinished() }; Thread.sleep(500) }
+        }
+        published += exported.uri
+        cleanup!!.join()
+        assertArrayEquals(bytes, app.contentResolver.openInputStream(exported.uri)!!.use { it.readBytes() })
     }
 
     @Test fun damagedVaultFileIsNeverMovedOut() = runBlocking {

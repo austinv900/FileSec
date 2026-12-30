@@ -144,7 +144,11 @@ fun CameraScreen(model: AppModel, vault: OpenVault, albumId: String?) {
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView({ PreviewView(it).apply { this.controller = controller } }, Modifier.fillMaxSize(), onRelease = { it.controller = null })
+        val filming = recording != null
+        AndroidView(
+            { PreviewView(it).apply { this.controller = controller } }, Modifier.fillMaxSize(), onRelease = { it.controller = null },
+            update = { it.keepScreenOn = filming }, // the screen turning off would end the recording
+        )
         CompositionLocalProvider(LocalContentColor provides Color.White) {
             Row(Modifier.statusBarsPadding().fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconAction(R.drawable.ic_back, "Back") { model.back() }

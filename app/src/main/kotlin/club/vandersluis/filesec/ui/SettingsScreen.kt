@@ -21,7 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Sensitive { PIN, PHRASE }
+private enum class Sensitive { PIN, PHRASE, BIOMETRIC, PASSKEY }
 
 private val lockDelays = listOf(0 to "Immediately", 30 to "After 30 seconds", 60 to "After 1 minute", 300 to "After 5 minutes")
 
@@ -62,21 +62,13 @@ fun SettingsScreen(model: AppModel) {
                 if (biometrics || BiometricGate.isAvailable(host)) "Turns off by itself if the phone's biometrics change"
                 else "Set up a fingerprint or secure face unlock in Android settings first",
                 biometrics, enabled = biometrics || BiometricGate.isAvailable(host),
-            ) { on -> model.attempt { if (on) BiometricGate.enable(host, vaults) else vaults.disableBiometric() } }
+            ) { on -> if (on) asking = Sensitive.BIOMETRIC else model.attempt { vaults.disableBiometric() } }
             val passkey = config?.passkey != null
             Toggle(
                 "Passkey",
                 if (passkey) "Turning this off does not delete the passkey from your passkey app" else "Unlock with a passkey from Google Password Manager or another app",
                 passkey, enabled = true,
-            ) { on ->
-                model.attempt {
-                    if (!on) vaults.disablePasskey()
-                    else {
-                        model.app.autoLock.allowBriefExit()
-                        if (PasskeyManager.enable(host, vaults)) model.message = "Passkey unlock is on."
-                    }
-                }
-            }
+            ) { on -> if (on) asking = Sensitive.PASSKEY else model.attempt { vaults.disablePasskey() } }
             SettingRow("Lock when leaving the app", lockDelays.firstOrNull { it.first == config?.lockDelaySeconds }?.second) { delays = true }
             SettingRow("New recovery phrase", "Replaces the current 24 words") { asking = Sensitive.PHRASE }
 
@@ -98,7 +90,16 @@ fun SettingsScreen(model: AppModel) {
         }
     }
 
-    asking?.let { what -> ConfirmPinDialog(model, { asking = null }) { asking = null; allowed = what } }
+    asking?.let { what ->
+        ConfirmPinDialog(model, { asking = null }) {
+            asking = null
+            when (what) {
+                Sensitive.PIN, Sensitive.PHRASE -> allowed = what
+                Sensitive.BIOMETRIC -> model.attempt { BiometricGate.enable(host, vaults) }
+                Sensitive.PASSKEY -> model.attempt { if (PasskeyManager.enable(host, vaults)) model.message = "Passkey unlock is on." }
+            }
+        }
+    }
     if (allowed == Sensitive.PIN) AlertDialog(
         onDismissRequest = { allowed = null },
         title = { Text("Change PIN") },

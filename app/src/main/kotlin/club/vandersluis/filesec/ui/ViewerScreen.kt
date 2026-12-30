@@ -173,6 +173,7 @@ private fun Video(vault: OpenVault, item: Item, onControls: (Boolean) -> Unit) {
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var position by remember { mutableLongStateOf(0L) }
     var failed by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(false) }
 
     // Released whenever the app leaves the screen, so no decrypted video is held while locked.
     LifecycleStartEffect(item.id) {
@@ -183,6 +184,7 @@ private fun Video(vault: OpenVault, item: Item, onControls: (Boolean) -> Unit) {
             seekTo(position)
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) { failed = true }
+                override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             })
             prepare()
             playWhenReady = position == 0L
@@ -204,7 +206,10 @@ private fun Video(vault: OpenVault, item: Item, onControls: (Boolean) -> Unit) {
                 setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility -> onControls(visibility == android.view.View.VISIBLE) })
             }
         },
-        update = { it.player = player },
+        update = {
+            it.player = player
+            it.keepScreenOn = playing // the screen turning off would lock the vault
+        },
         onRelease = { it.player = null },
         modifier = Modifier.fillMaxSize().navigationBarsPadding(),
     )

@@ -44,6 +44,12 @@ class MainActivity : FragmentActivity() {
         view.postOnAnimation { view.postOnAnimation { view.visibility = View.VISIBLE } }
     }
 
+    /** System screens often only pause FileSec, so the permission to leave briefly ends here. */
+    override fun onResume() {
+        super.onResume()
+        (application as FileSecApp).autoLock.endBriefExit()
+    }
+
     private fun receive(intent: Intent) {
         val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
@@ -51,6 +57,7 @@ class MainActivity : FragmentActivity() {
             else -> return
         }
         // Another app must not be able to make FileSec read its own private files or file:// paths.
-        model.incoming = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
+        // Android also accepts a user number in front, as in content://0@authority.
+        model.incoming = uris.filter { it.scheme == "content" && it.authority?.substringAfterLast('@')?.startsWith(packageName) == false }
     }
 }

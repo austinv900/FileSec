@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 data class Progress(val title: String, val done: Int, val total: Int, val fraction: Float, val stoppable: Boolean = true)
@@ -157,8 +158,10 @@ class TransferManager(private val context: Context, private val scope: Coroutine
     suspend fun removeLeftovers(vault: OpenVault) {
         if (isBusy || !vault.retain()) return
         try {
-            vault.removeLeftovers()
-            exporter.removeUnfinished()
+            withContext(Dispatchers.IO) {
+                vault.removeLeftovers()
+                exporter.removeUnfinished()
+            }
         } finally {
             vault.release()
         }

@@ -4,8 +4,10 @@ import android.system.Os
 import android.system.OsConstants
 import club.vandersluis.filesec.core.*
 import club.vandersluis.filesec.media.Thumbnails
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.FilterOutputStream
@@ -102,7 +104,7 @@ class OpenVault(
 
     /**
      * Encrypts, syncs, decrypts again to compare, then commits. When this returns, the file is
-     * safely in the vault. On any failure nothing is left behind.
+     * safely in the vault. A failed import leaves at most encrypted files that nothing refers to.
      */
     suspend fun add(incoming: Incoming, albumId: String?, original: ((String) -> Original?)? = null, onProgress: (Long) -> Unit = {}): Item {
         val id = VaultCipher.newId().also(adding::add)
@@ -111,7 +113,7 @@ class OpenVault(
         val thumbnail = blobFile(id, BlobKind.THUMBNAIL)
         val temporary = File(dir, "$id.c.tmp")
         val context = currentCoroutineContext()
-        var committed = false
+        var keep = false
         try {
             val result = incoming.open().use { source ->
                 VaultCipher.encrypt(source, SyncedOutput(temporary), key, id, BlobKind.CONTENT) {
@@ -138,12 +140,15 @@ class OpenVault(
                 wrappedKey = withMasterKey { VaultCipher.wrapFileKey(it, key, id) },
                 hasThumbnail = preview?.jpeg != null,
             )
-            dao.insertImported(item, original?.invoke(id))
-            committed = true
+            val note = original?.invoke(id)
+            // A cancelled save may or may not have reached the database, so it is never cancelled.
+            // If it fails, the files stay until removeLeftovers can tell whether they are needed.
+            keep = true
+            withContext(NonCancellable) { dao.insertImported(item, note) }
             return item
         } finally {
             key.wipe()
-            if (!committed && dao.runCatching { item(id) }.getOrNull() == null) {
+            if (!keep) {
                 temporary.delete()
                 content.delete()
                 thumbnail.delete()

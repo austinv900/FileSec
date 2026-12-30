@@ -12,6 +12,7 @@ import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import club.vandersluis.filesec.FileSecApp
 import club.vandersluis.filesec.core.randomBytes
 import club.vandersluis.filesec.core.wipe
 import club.vandersluis.filesec.security.VaultManager
@@ -32,6 +33,7 @@ object PasskeyManager {
     /** True when done, false when the user backed out. */
     suspend fun enable(activity: Activity, vaults: VaultManager): Boolean {
         val salt = randomBytes(32)
+        allowBriefExit(activity)
         val created = try {
             CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(creationJson(salt)))
         } catch (_: CreateCredentialCancellationException) {
@@ -59,6 +61,7 @@ object PasskeyManager {
 
     private suspend fun signIn(activity: Activity, credentialId: String, salt: ByteArray): ByteArray? {
         val option = GetPublicKeyCredentialOption(requestJson(credentialId, salt))
+        allowBriefExit(activity)
         val result = try {
             CredentialManager.create(activity).getCredential(activity, GetCredentialRequest(listOf(option)))
         } catch (_: GetCredentialCancellationException) {
@@ -72,6 +75,9 @@ object PasskeyManager {
                 "Your other ways to unlock are unchanged. You can delete the FileSec passkey from that app.",
         )
     }
+
+    /** Some passkey apps cover the whole screen, which would otherwise lock the vault. */
+    private fun allowBriefExit(activity: Activity) = (activity.application as FileSecApp).autoLock.allowBriefExit()
 
     internal fun creationJson(salt: ByteArray): String = JSONObject()
         .put("challenge", randomBytes(32).base64Url())
