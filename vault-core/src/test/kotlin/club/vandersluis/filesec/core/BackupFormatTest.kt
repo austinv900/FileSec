@@ -23,7 +23,7 @@ class BackupFormatTest {
         val result = VaultCipher.encrypt(ByteArrayInputStream(plain), out, key, id, BlobKind.CONTENT)
         blobs[id] = out.toByteArray()
         BackupManifest.Item(id, album.id.takeIf { index > 0 }, "SECRET-NAME-$index.jpg", "image/jpeg", result.size,
-            result.sha256, 1, 2, null, VaultCipher.wrapFileKey(master, key, id), false)
+            result.sha256, 1, 2, 3, "DCIM/Camera/", true, null, VaultCipher.wrapFileKey(master, key, id), false)
     }
     private val manifest = BackupManifest(listOf(album), items)
 
@@ -54,6 +54,14 @@ class BackupFormatTest {
             val plain = VaultCipher.decryptingStream(
                 ByteArrayInputStream(restored.getValue(item.id)), key, item.id, BlobKind.CONTENT).readBytes()
             assertArrayEquals(contents[index], plain)
+        }
+    }
+
+    @Test fun `verify accepts a good backup and rejects a damaged one`() {
+        val backup = write()
+        BackupFormat.verify(ByteArrayInputStream(backup), master)
+        assertThrows(BackupException::class.java) {
+            BackupFormat.verify(ByteArrayInputStream(backup.copyOf(backup.size - 1)), master)
         }
     }
 
