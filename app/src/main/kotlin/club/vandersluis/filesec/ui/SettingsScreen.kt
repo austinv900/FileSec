@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import club.vandersluis.filesec.BuildConfig
+import club.vandersluis.filesec.Disguise
 import club.vandersluis.filesec.core.RecoveryPhrase
 import club.vandersluis.filesec.passkey.PasskeyManager
 import club.vandersluis.filesec.security.BiometricGate
@@ -20,7 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Sensitive { PIN, PHRASE }
+private enum class Sensitive { PIN, PHRASE, BIOMETRIC, PASSKEY }
 
 private val lockDelays = listOf(0 to "Immediately", 30 to "After 30 seconds", 60 to "After 1 minute", 300 to "After 5 minutes")
 
@@ -33,6 +34,8 @@ fun SettingsScreen(model: AppModel) {
     var allowed by remember { mutableStateOf<Sensitive?>(null) }
     var delays by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var disguise by remember { mutableStateOf(Disguise.current(host)) }
+    var disguising by remember { mutableStateOf(false) }
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val vault = vaults.open.value
         if (uri != null && vault != null && !model.app.backups.create(vault, uri)) model.message = AppModel.BUSY
@@ -59,21 +62,13 @@ fun SettingsScreen(model: AppModel) {
                 if (biometrics || BiometricGate.isAvailable(host)) "Turns off by itself if the phone's biometrics change"
                 else "Set up a fingerprint or secure face unlock in Android settings first",
                 biometrics, enabled = biometrics || BiometricGate.isAvailable(host),
-            ) { on -> model.attempt { if (on) BiometricGate.enable(host, vaults) else vaults.disableBiometric() } }
+            ) { on -> if (on) asking = Sensitive.BIOMETRIC else model.attempt { vaults.disableBiometric() } }
             val passkey = config?.passkey != null
             Toggle(
                 "Passkey",
                 if (passkey) "Turning this off does not delete the passkey from your passkey app" else "Unlock with a passkey from Google Password Manager or another app",
                 passkey, enabled = true,
-            ) { on ->
-                model.attempt {
-                    if (!on) vaults.disablePasskey()
-                    else {
-                        model.app.autoLock.allowBriefExit()
-                        if (PasskeyManager.enable(host, vaults)) model.message = "Passkey unlock is on."
-                    }
-                }
-            }
+            ) { on -> if (on) asking = Sensitive.PASSKEY else model.attempt { vaults.disablePasskey() } }
             SettingRow("Lock when leaving the app", lockDelays.firstOrNull { it.first == config?.lockDelaySeconds }?.second) { delays = true }
             SettingRow("New recovery phrase", "Replaces the current 24 words") { asking = Sensitive.PHRASE }
 
@@ -83,6 +78,11 @@ fun SettingsScreen(model: AppModel) {
                 backup.launch("FileSec-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.fsvault")
             }
 
+            if (Disguise.names.isNotEmpty()) {
+                Section("Disguise")
+                SettingRow("App name and icon", disguise ?: "FileSec") { disguising = true }
+            }
+
             Section("Good to know")
             Note("Uninstalling FileSec or clearing its data deletes the vault.")
             Note("Copies already in Google Photos or another cloud are not affected by moving a file into the vault.")
@@ -90,7 +90,16 @@ fun SettingsScreen(model: AppModel) {
         }
     }
 
-    asking?.let { what -> ConfirmPinDialog(model, { asking = null }) { asking = null; allowed = what } }
+    asking?.let { what ->
+        ConfirmPinDialog(model, { asking = null }) {
+            asking = null
+            when (what) {
+                Sensitive.PIN, Sensitive.PHRASE -> allowed = what
+                Sensitive.BIOMETRIC -> model.attempt { BiometricGate.enable(host, vaults) }
+                Sensitive.PASSKEY -> model.attempt { if (PasskeyManager.enable(host, vaults)) model.message = "Passkey unlock is on." }
+            }
+        }
+    }
     if (allowed == Sensitive.PIN) AlertDialog(
         onDismissRequest = { allowed = null },
         title = { Text("Change PIN") },
@@ -102,6 +111,21 @@ fun SettingsScreen(model: AppModel) {
         },
         confirmButton = {},
         dismissButton = { TextButton({ allowed = null }) { Text("Cancel") } },
+    )
+    if (disguising) AlertDialog(
+        onDismissRequest = { disguising = false },
+        title = { Text("App name and icon") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("This changes how the app looks in your launcher. Android's settings and notifications still say FileSec. While disguised, FileSec is not offered in other apps' share menus. Your launcher may take a few seconds to update and may remove the old icon from the home screen.")
+                for (name in listOf(null) + Disguise.names) Text(
+                    name ?: "FileSec",
+                    Modifier.fillMaxWidth().clickable { disguising = false; Disguise.set(host, name); disguise = name }.padding(vertical = 14.dp),
+                    color = if (name == disguise) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        },
+        confirmButton = { TextButton({ disguising = false }) { Text("Cancel") } },
     )
     if (delays) AlertDialog(
         onDismissRequest = { delays = false },

@@ -2,6 +2,7 @@ package club.vandersluis.filesec
 
 import android.app.Application
 import club.vandersluis.filesec.backup.BackupManager
+import club.vandersluis.filesec.camera.EncryptedRecording
 import club.vandersluis.filesec.media.vaultImageLoader
 import club.vandersluis.filesec.security.AutoLock
 import club.vandersluis.filesec.security.VaultManager
@@ -23,6 +24,7 @@ class FileSecApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        EncryptedRecording.removeLeftovers(this)
         autoLock = AutoLock(this, scope, vaults) { images.memoryCache?.clear() }
     }
 }

@@ -14,9 +14,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
-data class Progress(val title: String, val done: Int, val total: Int, val fraction: Float)
+data class Progress(val title: String, val done: Int, val total: Int, val fraction: Float, val stoppable: Boolean = true)
 
 /** What to tell the user when a transfer ends. */
 class Report(val title: String, val lines: List<String>, val favorites: List<Uri> = emptyList())
@@ -40,19 +41,19 @@ class TransferManager(private val context: Context, private val scope: Coroutine
 
     fun dismissReport() { _report.value = null }
 
-    fun cancel() { job?.cancel() }
+    fun cancel() { if (_progress.value?.stoppable == true) job?.cancel() }
 
     /** [work] returns the report to show. False if another job is running. */
     @Synchronized
-    fun start(title: String, total: Int = 1, work: suspend (update: (done: Int, fraction: Float) -> Unit) -> Report?): Boolean {
+    fun start(title: String, total: Int = 1, stoppable: Boolean = true, work: suspend (update: (done: Int, fraction: Float) -> Unit) -> Report?): Boolean {
         if (isBusy) return false
         _report.value = null
-        _progress.value = Progress(title, 0, total, 0f)
+        _progress.value = Progress(title, 0, total, 0f, stoppable)
         runCatching { TransferService.start(context) } // without it the job still runs while the app is visible
         job = scope.launch(Dispatchers.IO) {
             var report: Report? = null
             try {
-                report = work { done, fraction -> _progress.value = Progress(title, done, total, fraction.coerceIn(0f, 1f)) }
+                report = work { done, fraction -> _progress.value = Progress(title, done, total, fraction.coerceIn(0f, 1f), stoppable) }
             } catch (_: CancellationException) {
                 report = Report("Stopped", listOf("$title was stopped. Files that were not finished are unchanged."))
             } catch (e: Exception) {
@@ -65,9 +66,9 @@ class TransferManager(private val context: Context, private val scope: Coroutine
         return true
     }
 
-    fun startWithVault(vault: OpenVault, title: String, total: Int, work: suspend ((Int, Float) -> Unit) -> Report?): Boolean {
+    fun startWithVault(vault: OpenVault, title: String, total: Int, stoppable: Boolean = true, work: suspend ((Int, Float) -> Unit) -> Report?): Boolean {
         if (isBusy || !vault.retain()) return false
-        val started = start(title, total) { update ->
+        val started = start(title, total, stoppable) { update ->
             try { work(update) } finally { vault.release() }
         }
         if (!started) vault.release()
@@ -157,8 +158,10 @@ class TransferManager(private val context: Context, private val scope: Coroutine
     suspend fun removeLeftovers(vault: OpenVault) {
         if (isBusy || !vault.retain()) return
         try {
-            vault.removeLeftovers()
-            exporter.removeUnfinished()
+            withContext(Dispatchers.IO) {
+                vault.removeLeftovers()
+                exporter.removeUnfinished()
+            }
         } finally {
             vault.release()
         }

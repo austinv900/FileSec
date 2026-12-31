@@ -46,6 +46,9 @@ class AutoLock(context: Context, scope: CoroutineScope, private val vaults: Vaul
         graceUntil = SystemClock.elapsedRealtime() + GRACE_MS
     }
 
+    /** Call when FileSec is in front again. */
+    fun endBriefExit() { graceUntil = 0 }
+
     fun lockNow() {
         handler.removeCallbacksAndMessages(null)
         lockAt = 0

@@ -26,7 +26,11 @@ enum class OriginalStatus {
     NOT_DELETABLE,
 }
 
-class Source(val incoming: Incoming, val size: Long?, val original: Uri, val status: OriginalStatus, val generation: Long?)
+class Source(
+    val incoming: Incoming, val size: Long?, val original: Uri, val status: OriginalStatus,
+    /** Changes when the original is edited. For documents this is the modified date. */
+    val generation: Long?,
+)
 
 /** Reads names, dates and folders, and makes sure photos arrive with their location intact. */
 class SourceReader(private val context: Context) {
@@ -110,7 +114,7 @@ class SourceReader(private val context: Context) {
                 isMedia -> OriginalStatus.MAY_LACK_LOCATION
                 else -> OriginalStatus.DELETABLE
             },
-            generation = null,
+            generation = modified,
         )
     }
 

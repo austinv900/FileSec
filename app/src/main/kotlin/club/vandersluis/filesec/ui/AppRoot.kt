@@ -50,6 +50,7 @@ private fun Unlocked(model: AppModel, vault: OpenVault) {
             is Screen.Items -> ItemsScreen(model, vault, screen.albumId)
             is Screen.Viewer -> ViewerScreen(model, vault, screen.albumId, screen.itemId)
             is Screen.Picker -> PickerScreen(model, vault, screen.albumId)
+            is Screen.Camera -> CameraScreen(model, vault, screen.albumId)
             Screen.Settings -> SettingsScreen(model)
         }
         TransferBar(model, Modifier.align(Alignment.BottomCenter))
@@ -83,7 +84,7 @@ fun TransferBar(model: AppModel, modifier: Modifier) {
                     current.title + if (current.total > 1) ", ${current.done + 1} of ${current.total}" else "",
                     Modifier.weight(1f),
                 )
-                TextButton(model.app.transfers::cancel) { Text("Stop") }
+                if (current.stoppable) TextButton(model.app.transfers::cancel) { Text("Stop") }
             }
             LinearProgressIndicator({ (current.done + current.fraction) / current.total }, Modifier.fillMaxWidth())
         }

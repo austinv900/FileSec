@@ -1,6 +1,7 @@
 package club.vandersluis.filesec.share
 
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -114,7 +115,7 @@ class ShareRegistry(private val context: Context) {
         }
         return Intent.createChooser(send, null)
             // Sharing back into FileSec makes no sense.
-            .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(context, "club.vandersluis.filesec.MainActivity")))
+            .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf("MainActivity", "ShareTarget").map { ComponentName(context, "club.vandersluis.filesec.$it") }.toTypedArray())
     }
 
     fun find(uri: Uri): Shared {

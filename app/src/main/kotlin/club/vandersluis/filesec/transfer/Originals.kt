@@ -21,7 +21,8 @@ class Originals(private val context: Context) {
         for (original in originals) {
             val uri = original.uri.toUri()
             if (uri.authority != MediaStore.AUTHORITY) {
-                val deleted = runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false)
+                val unchanged = original.generation == null || documentDate(uri).let { it == null || it == original.generation }
+                val deleted = unchanged && runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false)
                 if (!deleted) kept++
                 vault.dao.forgetOriginal(original.uri)
                 continue
@@ -47,6 +48,12 @@ class Originals(private val context: Context) {
     private fun generation(uri: Uri): Long? = runCatching {
         context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.GENERATION_MODIFIED), null, null, null)?.use {
             if (it.moveToFirst()) it.getLong(0) else null
+        }
+    }.getOrNull()
+
+    private fun documentDate(uri: Uri): Long? = runCatching {
+        context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use {
+            if (it.moveToFirst()) it.number(DocumentsContract.Document.COLUMN_LAST_MODIFIED) else null
         }
     }.getOrNull()
 

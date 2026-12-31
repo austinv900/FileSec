@@ -15,6 +15,8 @@ import club.vandersluis.filesec.data.Item
 import club.vandersluis.filesec.data.OpenVault
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -25,9 +27,13 @@ class Exported(val uri: Uri, val dateRestored: Boolean, val folderRestored: Bool
 class Exporter(private val context: Context) {
     private val resolver: ContentResolver = context.contentResolver
 
+    /** Keeps [removeUnfinished] away from a file that is still being written. */
+    private val writing = Mutex()
+
     /** Returns only after the written file has been read back and matches the vault copy. */
-    suspend fun export(vault: OpenVault, item: Item, tree: Uri?, onProgress: (Long) -> Unit): Exported =
+    suspend fun export(vault: OpenVault, item: Item, tree: Uri?, onProgress: (Long) -> Unit): Exported = writing.withLock {
         if (tree != null) toTree(vault, item, tree, onProgress) else toMediaStore(vault, item, onProgress)
+    }
 
     private suspend fun toMediaStore(vault: OpenVault, item: Item, onProgress: (Long) -> Unit): Exported {
         val target = targetFor(item)
@@ -44,7 +50,8 @@ class Exporter(private val context: Context) {
             verify(item, uri)
             // Set before publishing, because Android records the date when it publishes the file.
             item.modifiedAt?.let { setModified(uri, it) }
-            resolver.update(uri, ContentValues().apply { put(MediaColumns.IS_PENDING, 0) }, null, null)
+            val published = resolver.update(uri, ContentValues().apply { put(MediaColumns.IS_PENDING, 0) }, null, null)
+            if (published != 1) throw IOException("Android did not keep ${item.name}")
             Exported(uri, dateRestored = hasModified(uri, item.modifiedAt), folderRestored = target.folder == item.folder)
         }
     }
@@ -139,9 +146,9 @@ class Exporter(private val context: Context) {
         }
     }.getOrNull() == true
 
-    /** Deletes unfinished plaintext files from an export that was killed. Only safe while idle. */
-    fun removeUnfinished() {
-        runCatching {
+    /** Deletes unfinished plaintext files from an export that was killed. */
+    suspend fun removeUnfinished() = writing.withLock {
+        runCatching<Unit> {
             val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             val query = Bundle().apply {
                 putString(
