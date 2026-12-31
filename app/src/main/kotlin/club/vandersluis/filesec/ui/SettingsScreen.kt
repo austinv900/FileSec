@@ -1,5 +1,7 @@
 package club.vandersluis.filesec.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,8 +13,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import club.vandersluis.filesec.BuildConfig
 import club.vandersluis.filesec.core.RecoveryPhrase
+import club.vandersluis.filesec.passkey.PasskeyManager
 import club.vandersluis.filesec.security.BiometricGate
 import club.vandersluis.filesec.security.UnlockResult
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private enum class Sensitive { PIN, PHRASE }
 
@@ -27,6 +33,10 @@ fun SettingsScreen(model: AppModel) {
     var allowed by remember { mutableStateOf<Sensitive?>(null) }
     var delays by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val vault = vaults.open.value
+        if (uri != null && vault != null && !model.app.backups.create(vault, uri)) model.message = AppModel.BUSY
+    }
 
     if (allowed == Sensitive.PHRASE) {
         val secret = remember { RecoveryPhrase.newSecret() }
@@ -50,8 +60,28 @@ fun SettingsScreen(model: AppModel) {
                 else "Set up a fingerprint or secure face unlock in Android settings first",
                 biometrics, enabled = biometrics || BiometricGate.isAvailable(host),
             ) { on -> model.attempt { if (on) BiometricGate.enable(host, vaults) else vaults.disableBiometric() } }
+            val passkey = config?.passkey != null
+            Toggle(
+                "Passkey",
+                if (passkey) "Turning this off does not delete the passkey from your passkey app" else "Unlock with a passkey from Google Password Manager or another app",
+                passkey, enabled = true,
+            ) { on ->
+                model.attempt {
+                    if (!on) vaults.disablePasskey()
+                    else {
+                        model.app.autoLock.allowBriefExit()
+                        if (PasskeyManager.enable(host, vaults)) model.message = "Passkey unlock is on."
+                    }
+                }
+            }
             SettingRow("Lock when leaving the app", lockDelays.firstOrNull { it.first == config?.lockDelaySeconds }?.second) { delays = true }
             SettingRow("New recovery phrase", "Replaces the current 24 words") { asking = Sensitive.PHRASE }
+
+            Section("Backup")
+            SettingRow("Back up the vault", "One encrypted file that opens with your recovery phrase") {
+                model.app.autoLock.allowBriefExit()
+                backup.launch("FileSec-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.fsvault")
+            }
 
             Section("Good to know")
             Note("Uninstalling FileSec or clearing its data deletes the vault.")

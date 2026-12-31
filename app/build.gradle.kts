@@ -63,6 +63,8 @@ dependencies {
     implementation(libs.fragment)
     implementation(libs.biometric)
     implementation(libs.coroutines.android)
+    implementation(libs.credentials)
+    implementation(libs.credentials.play.services)
 
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)

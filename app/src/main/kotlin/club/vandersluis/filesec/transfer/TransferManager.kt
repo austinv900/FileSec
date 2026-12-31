@@ -65,7 +65,7 @@ class TransferManager(private val context: Context, private val scope: Coroutine
         return true
     }
 
-    private fun startWithVault(vault: OpenVault, title: String, total: Int, work: suspend ((Int, Float) -> Unit) -> Report?): Boolean {
+    fun startWithVault(vault: OpenVault, title: String, total: Int, work: suspend ((Int, Float) -> Unit) -> Report?): Boolean {
         if (isBusy || !vault.retain()) return false
         val started = start(title, total) { update ->
             try { work(update) } finally { vault.release() }

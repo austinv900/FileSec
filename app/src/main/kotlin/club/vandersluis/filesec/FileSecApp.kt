@@ -1,6 +1,7 @@
 package club.vandersluis.filesec
 
 import android.app.Application
+import club.vandersluis.filesec.backup.BackupManager
 import club.vandersluis.filesec.media.vaultImageLoader
 import club.vandersluis.filesec.security.AutoLock
 import club.vandersluis.filesec.security.VaultManager
@@ -14,6 +15,7 @@ class FileSecApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val vaults by lazy { VaultManager(this) }
     val transfers by lazy { TransferManager(this, scope) }
+    val backups by lazy { BackupManager(this, vaults, transfers) }
     val shares by lazy { ShareRegistry(this) }
     val images by lazy { vaultImageLoader(this, vaults) }
     lateinit var autoLock: AutoLock

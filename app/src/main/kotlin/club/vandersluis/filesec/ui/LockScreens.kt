@@ -1,5 +1,8 @@
 package club.vandersluis.filesec.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,9 +24,13 @@ import club.vandersluis.filesec.R
 import club.vandersluis.filesec.core.InvalidPhraseException
 import club.vandersluis.filesec.core.RecoveryPhrase
 import club.vandersluis.filesec.core.WrongKeyException
+import club.vandersluis.filesec.passkey.PasskeyManager
 import club.vandersluis.filesec.security.BiometricGate
+import club.vandersluis.filesec.security.DeviceKeyLostException
 import club.vandersluis.filesec.security.UnlockResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun CenteredPage(title: String, content: @Composable ColumnScope.() -> Unit) = Surface(Modifier.fillMaxSize()) {
@@ -46,6 +53,8 @@ fun BrokenScreen() = CenteredPage("The vault settings could not be read") {
 
 @Composable
 fun SetupScreen(model: AppModel) {
+    var restoring by remember { mutableStateOf(false) }
+    if (restoring) return RestoreScreen(model) { restoring = false }
     var pin by remember { mutableStateOf<CharArray?>(null) }
     var busy by remember { mutableStateOf(false) }
     val secret = remember { RecoveryPhrase.newSecret() }
@@ -55,6 +64,7 @@ fun SetupScreen(model: AppModel) {
         CenteredPage("Set up your vault") {
             Text("Choose a PIN to open FileSec. Files you move in are encrypted on this phone. There is no account, and nobody can reset the PIN for you.")
             NewPinForm("Continue", busy = false) { pin = it }
+            TextButton({ restoring = true }) { Text("Restore a backup instead") }
         }
     } else {
         PhraseSetup(secret, busy) {
@@ -152,6 +162,20 @@ fun UnlockScreen(model: AppModel) {
         if (status != null) Text(status, color = MaterialTheme.colorScheme.error)
         BusyButton("Unlock", busy, enabled = pin.isNotEmpty() && wait <= 0, onClick = ::submit)
         if (config?.biometric != null) OutlinedButton(::biometric, Modifier.fillMaxWidth()) { Text("Use fingerprint or face") }
+        if (config?.passkey != null) OutlinedButton(
+            {
+                model.attempt {
+                    try {
+                        PasskeyManager.unlock(host, vaults)
+                    } catch (_: WrongKeyException) {
+                        error = "That passkey does not open this vault. Use your PIN."
+                    } catch (_: DeviceKeyLostException) {
+                        error = "This phone's secure key for the vault is gone. Use your recovery phrase."
+                    }
+                }
+            },
+            Modifier.fillMaxWidth(),
+        ) { Text("Use passkey") }
         TextButton({ letters = !letters; pin = "" }) { Text(if (letters) "Number keyboard" else "Letter keyboard") }
         TextButton({ recovering = true }) { Text("Forgot PIN") }
     }
@@ -196,5 +220,54 @@ private fun RecoverScreen(model: AppModel, onBack: () -> Unit) {
             }
         }
         TextButton(onBack, enabled = !busy) { Text("Back") }
+    }
+}
+
+@Composable
+private fun RestoreScreen(model: AppModel, onBack: () -> Unit) {
+    var file by remember { mutableStateOf<Uri?>(null) }
+    var phrase by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf<ByteArray?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val progress by model.app.transfers.progress.collectAsStateWithLifecycle()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) file = uri }
+
+    CenteredPage("Restore a backup") {
+        val chosen = file
+        val checked = secret
+        when {
+            progress != null -> Text("Restoring. You can leave the app; it will be locked when you come back.")
+            chosen == null -> {
+                Text("Choose a FileSec backup, a file ending in .fsvault.")
+                BusyButton("Choose file", busy = false) { picker.launch(arrayOf("*/*")) }
+            }
+            checked == null -> {
+                Text("Enter the recovery phrase that was active when the backup was made.")
+                PhraseField(phrase) { phrase = it; error = null }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                BusyButton("Continue", checking, enabled = phrase.isNotBlank()) {
+                    checking = true
+                    model.attempt {
+                        try {
+                            val entered = RecoveryPhrase.decode(phrase)
+                            withContext(Dispatchers.IO) { model.app.backups.check(chosen, entered) }
+                            secret = entered
+                        } catch (_: WrongKeyException) {
+                            error = "This phrase is valid but does not open this backup. Backups open only with the phrase that was active when they were made."
+                        } catch (e: InvalidPhraseException) {
+                            error = e.message
+                        } finally {
+                            checking = false
+                        }
+                    }
+                }
+            }
+            else -> {
+                Text("The phrase is correct. Choose a PIN for this phone.")
+                NewPinForm("Restore", busy = false) { model.app.backups.restore(chosen, checked, it) }
+            }
+        }
+        if (progress == null) TextButton(onBack) { Text("Back") }
     }
 }
