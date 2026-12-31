@@ -45,6 +45,10 @@ data class KeySlot(
 object KeySlots {
     fun newMasterKey(): ByteArray = randomBytes(KEY_BYTES)
 
+    /** Key for the database that holds names, albums and wrapped file keys. */
+    fun databaseKey(masterKey: ByteArray, vaultId: String): ByteArray =
+        hkdf(masterKey, vaultId.toByteArray(), "filesec/database/v1")
+
     fun createPin(
         masterKey: ByteArray,
         vaultId: String,

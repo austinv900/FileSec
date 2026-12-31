@@ -1,31 +1,56 @@
 package club.vandersluis.filesec
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
+import androidx.fragment.app.FragmentActivity
+import club.vandersluis.filesec.ui.AppModel
+import club.vandersluis.filesec.ui.AppRoot
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val model: AppModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(FLAG_SECURE, FLAG_SECURE)
+        // Stops other apps from drawing over FileSec to trick taps or read them.
+        if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         enableEdgeToEdge()
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    Box(contentAlignment = Alignment.Center) { Text(stringResource(R.string.placeholder)) }
-                }
-            }
+        setContent { AppRoot(model) }
+        if (savedInstanceState == null) receive(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    /** Compose does not redraw while stopped, so hide the old picture until the locked screen is ready. */
+    override fun onStop() {
+        super.onStop()
+        window.decorView.visibility = View.INVISIBLE
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val view = window.decorView
+        view.postOnAnimation { view.postOnAnimation { view.visibility = View.VISIBLE } }
+    }
+
+    private fun receive(intent: Intent) {
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
         }
+        // Another app must not be able to make FileSec read its own private files or file:// paths.
+        model.incoming = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
     }
 }

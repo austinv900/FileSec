@@ -26,6 +26,9 @@ data class BackupManifest(val albums: List<Album>, val items: List<Item>) {
         val sha256: ByteArray,
         val takenAt: Long,
         val addedAt: Long,
+        val modifiedAt: Long? = null,
+        val folder: String? = null,
+        val favorite: Boolean = false,
         val durationMs: Long?,
         val wrappedKey: ByteArray,
         val hasThumbnail: Boolean,
@@ -120,7 +123,18 @@ object BackupFormat {
     }
 
     /** Throws [WrongKeyException] if the phrase belongs to a different backup. */
-    fun open(source: InputStream, recoverySecret: ByteArray): Opened {
+    fun open(source: InputStream, recoverySecret: ByteArray): Opened =
+        open(source) { slot, vaultId -> KeySlots.openRecovery(slot, vaultId, recoverySecret) }
+
+    /** Reads a finished backup back in full. Throws if anything is missing or damaged. */
+    fun verify(source: InputStream, masterKey: ByteArray) {
+        val buffer = ByteArray(64 * 1024)
+        open(source) { _, _ -> masterKey }.readBlobs { _, _, _, content ->
+            do { val read = content.read(buffer) } while (read >= 0)
+        }
+    }
+
+    private fun open(source: InputStream, unlock: (KeySlot, String) -> ByteArray): Opened {
         val plain = DataInputStream(source)
         val (header, headerBytes) = reading {
             val found = ByteArray(magic.size).also(plain::readFully)
@@ -128,7 +142,7 @@ object BackupFormat {
             val bytes = plain.readBlock(MAX_HEADER_BYTES)
             json.decodeFromString<Header>(bytes.decodeToString()) to bytes
         }
-        val masterKey = KeySlots.openRecovery(header.recovery, header.vaultId, recoverySecret)
+        val masterKey = unlock(header.recovery, header.vaultId)
         return reading {
             val stream = VaultCipher.streaming(streamKey(masterKey, header.salt))
                 .newDecryptingStream(plain, magic + headerBytes)
